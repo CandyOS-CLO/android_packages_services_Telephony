@@ -550,7 +550,7 @@ public class GsmUmtsCallForwardOptions extends TimeConsumingPreferenceActivity
                 mInitIndex = mPreferences.size();
 
                 for (CallForwardEditPreference pref : mPreferences) {
-                    Bundle bundle = mIcicle.getParcelable(pref.getKey());
+                    Bundle bundle = mIcicle.getParcelable(pref.getKey(), Bundle.class);
                     pref.setToggled(bundle.getBoolean(KEY_TOGGLE));
                     pref.setEnabled(bundle.getBoolean(KEY_ENABLE));
 // QTI_BEGIN: 2024-04-23: Telephony: IMS-UT: Save/restore InstanceState during language changed for CFUT

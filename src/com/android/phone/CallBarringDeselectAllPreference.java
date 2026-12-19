@@ -38,6 +38,9 @@ public class CallBarringDeselectAllPreference extends EditPinPreference {
     private TimeConsumingPreferenceListener mTcpListener;
     QtiCallBarringDeselectAllHelper mQtiCallBarringDeselectAllHelper;
 
+    private Phone mPhone;
+    private OnPinEnteredListener mPinListener;
+
     /**
      * CallBarringDeselectAllPreference constructor.
      *
@@ -62,6 +65,24 @@ public class CallBarringDeselectAllPreference extends EditPinPreference {
         }
     }
 
+    /**
+     * Sets the Phone instance associated with this preference.
+     *
+     * This ensures the correct subscription is used for call barring operations
+     * in multi-SIM scenarios.
+     *
+     * @param phone The Phone instance associated with the current settings screen.
+     */
+    public void setPhone(Phone phone) {
+        this.mPhone = phone;
+    }
+
+    @Override
+    public void setOnPinEnteredListener(OnPinEnteredListener listener) {
+        super.setOnPinEnteredListener(listener);
+        mPinListener = listener;
+    }
+
     @Override
     protected void showDialog(Bundle state) {
         if (mTcpListener instanceof GsmUmtsCallBarringOptions) {
@@ -69,6 +90,15 @@ public class CallBarringDeselectAllPreference extends EditPinPreference {
                 ((GsmUmtsCallBarringOptions)mTcpListener).disableAllBarringWithPassword("");
                 return;
             }
+        }
+        // If mPhone is null, we cannot determine if a password is required. To be safe,
+        // we assume a password is required and proceed to show the dialog.
+        if (mPhone != null
+                && !PhoneUtils.requiresPasswordForCallBarring(mPhone.getSubId())) {
+            if (mPinListener != null) {
+                mPinListener.onPinEntered(this, true);
+            }
+            return;
         }
         setDialogMessage(getContext().getString(R.string.messageCallBarring));
         super.showDialog(state);

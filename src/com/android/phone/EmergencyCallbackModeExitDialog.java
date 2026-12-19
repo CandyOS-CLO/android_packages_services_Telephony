@@ -30,7 +30,10 @@ import android.content.DialogInterface.OnCancelListener;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.ServiceConnection;
-import android.icu.text.MessageFormat;
+import android.icu.text.MeasureFormat;
+import android.icu.text.MeasureFormat.FormatWidth;
+import android.icu.util.Measure;
+import android.icu.util.MeasureUnit;
 import android.os.AsyncResult;
 import android.os.Bundle;
 import android.os.CountDownTimer;
@@ -44,13 +47,13 @@ import android.util.Log;
 // QTI_BEGIN: 2019-04-08: Telephony: Handle ECBM mode for both the SUBs to place calls in ECBM mode
 import com.android.internal.telephony.EcbmHandler;
 // QTI_END: 2019-04-08: Telephony: Handle ECBM mode for both the SUBs to place calls in ECBM mode
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.telephony.Phone;
 import com.android.internal.telephony.TelephonyIntents;
 import com.android.internal.telephony.domainselection.DomainSelectionResolver;
 import com.android.internal.telephony.emergency.EmergencyStateTracker;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.Locale;
 
 /**
  * Displays dialog that enables users to exit Emergency Callback Mode
@@ -79,7 +82,8 @@ public class EmergencyCallbackModeExitDialog extends Activity implements OnCance
     long mEcmTimeout = 0;
     private boolean mInEmergencyCall = false;
     private static final int ECM_TIMER_RESET = 1;
-    private Phone mPhone = null;
+    @VisibleForTesting
+    Phone mPhone = null;
     private boolean mIsResumed = false;
 // QTI_BEGIN: 2019-04-08: Telephony: Handle ECBM mode for both the SUBs to place calls in ECBM mode
     private EcbmHandler mEcbmHandler;
@@ -215,7 +219,7 @@ public class EmergencyCallbackModeExitDialog extends Activity implements OnCance
             Log.w(TAG, "Tried to show dialog, but activity was already finished");
             return;
         }
-        if(mInEmergencyCall) {
+        if (mInEmergencyCall) {
             mDialogType = EXIT_ECM_IN_EMERGENCY_CALL_DIALOG;
             showDialog(EXIT_ECM_IN_EMERGENCY_CALL_DIALOG);
         } else {
@@ -325,27 +329,29 @@ public class EmergencyCallbackModeExitDialog extends Activity implements OnCance
     /**
      * Returns dialog box text with updated timeout value
      */
-    private CharSequence getDialogText(long millisUntilFinished) {
-        // Format time
-        int minutes = (int)(millisUntilFinished / 60000);
-        String time = String.format("%d:%02d", minutes,
-                (millisUntilFinished % 60000) / 1000);
-        Map<String, Object> msgArgs = new HashMap<>();
-        msgArgs.put("count", minutes);
+    @VisibleForTesting
+    CharSequence getDialogText(long millisUntilFinished) {
+        // Format time using MeasureFormat for localized duration formatting
+        int minutes = (int) (millisUntilFinished / 60000);
+        int seconds = (int) ((millisUntilFinished % 60000) / 1000);
+        MeasureFormat mf = MeasureFormat.getInstance(
+                Locale.getDefault(), FormatWidth.NUMERIC);
+        String time = mf.formatMeasures(
+                new Measure(minutes, MeasureUnit.MINUTE),
+                new Measure(seconds, MeasureUnit.SECOND));
 
         switch (mDialogType) {
-        case EXIT_ECM_BLOCK_OTHERS:
-            return MessageFormat.format(getResources().getString(
-                    R.string.alert_dialog_not_avaialble_in_ecm, time), msgArgs);
-        case EXIT_ECM_DIALOG:
-                boolean shouldRestrictData = mPhone.getImsPhone() != null
+            case EXIT_ECM_BLOCK_OTHERS:
+                return getString(R.string.alert_dialog_not_available_in_ecm, time);
+            case EXIT_ECM_DIALOG:
+                boolean shouldRestrictData = mPhone != null && mPhone.getImsPhone() != null
                         && mPhone.getImsPhone().isInImsEcm();
-                return MessageFormat.format(getResources().getString(
+                return getString(
                         // During IMS ECM, data restriction hint should be removed.
                         shouldRestrictData
-                        ? R.string.alert_dialog_exit_ecm_without_data_restriction_hint
-                        : R.string.alert_dialog_exit_ecm,
-                        time), msgArgs);
+                                ? R.string.alert_dialog_exit_ecm_without_data_restriction_hint
+                                : R.string.alert_dialog_exit_ecm,
+                        time);
         }
         return null;
     }

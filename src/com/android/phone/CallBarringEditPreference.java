@@ -157,6 +157,11 @@ public class CallBarringEditPreference extends EditPinPreference {
             return;
         }
 // QTI_END: 2022-12-13: Telephony: IMS: Display call barring password UI conditionally
+        if (mPhone != null
+                && !PhoneUtils.requiresPasswordForCallBarring(mPhone.getSubId())) {
+            mQtiCallBarringEditPreferenceHelper.setCallBarringInternal("");
+            return;
+        }
         setDialogMessage(getContext().getString(R.string.messageCallBarring));
         super.showDialog(state);
     }
@@ -220,10 +225,15 @@ public class CallBarringEditPreference extends EditPinPreference {
                 + positiveResult);
 
         if (mButtonClicked != DialogInterface.BUTTON_NEGATIVE) {
+            if (mPhone == null) {
+                Log.e(LOG_TAG, "onDialogClosed: mPhone is null");
+                return;
+            }
             String password = getEditText().getText().toString();
 
             // Check if the password is valid.
-            if (password == null || password.length() != PW_LENGTH) {
+            if (PhoneUtils.requiresPasswordForCallBarring(mPhone.getSubId())
+                    && (password == null || password.length() != PW_LENGTH)) {
                 Toast.makeText(getContext(),
                         getContext().getString(R.string.call_barring_right_pwd_number),
                         Toast.LENGTH_SHORT).show();

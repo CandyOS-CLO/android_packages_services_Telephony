@@ -72,18 +72,20 @@ import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.Toast;
 
+import androidx.annotation.VisibleForTesting;
+
 import com.android.internal.telephony.Call;
 import com.android.internal.telephony.IccCard;
 import com.android.internal.telephony.MmiCode;
 import com.android.internal.telephony.Phone;
 import com.android.internal.telephony.PhoneFactory;
+import com.android.internal.telephony.flags.Flags;
 import com.android.phone.settings.SuppServicesUiUtil;
 // QTI_BEGIN: 2023-01-18: Telephony: IMS : Move RTT downgrade and upgrade logic completely to AOSP.
 import com.android.services.telephony.TelecomAccountRegistry;
 // QTI_END: 2023-01-18: Telephony: IMS : Move RTT downgrade and upgrade logic completely to AOSP.
 import com.android.telephony.Rlog;
 
-import java.io.IOException;
 import java.util.List;
 
 // QTI_BEGIN: 2018-02-23: Telephony: Enable proprietary MobileNetworkSettings
@@ -400,14 +402,16 @@ public class PhoneUtils {
                     };
 
                 // build the dialog
-                final AlertDialog newDialog =
-                        new AlertDialog.Builder(contextThemeWrapper)
+                AlertDialog.Builder builder = new AlertDialog.Builder(contextThemeWrapper)
                         .setMessage(text)
                         .setView(dialogView)
                         .setPositiveButton(R.string.send_button, mUSSDDialogListener)
                         .setNegativeButton(R.string.cancel, mUSSDDialogListener)
-                        .setCancelable(false)
-                        .create();
+                        .setCancelable(false);
+
+                builder.setTitle(getUssdDialogTitle(app, phone));
+
+                final AlertDialog newDialog = builder.create();
 
                 if (QtiPhoneUtilsHelper.isMultiSimMode() && phone != null) {
                     PhoneAccount account = QtiPhoneUtilsHelper.getPhoneAccount(phone.getSubId());
@@ -472,20 +476,29 @@ public class PhoneUtils {
 
         if (callsRingerMode == AudioManager.RINGER_MODE_NORMAL) {
             log("playSound : RINGER_MODE_NORMAL");
+            MediaPlayer mediaPlayer = null;
             try {
                 Uri notificationUri = RingtoneManager.getDefaultUri(
                         RingtoneManager.TYPE_NOTIFICATION);
-                MediaPlayer mediaPlayer = new MediaPlayer();
-                mediaPlayer.setDataSource(context, notificationUri);
-                AudioAttributes aa = new AudioAttributes.Builder()
-                        .setLegacyStreamType(AudioManager.STREAM_NOTIFICATION)
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                        .build();
-                mediaPlayer.setAudioAttributes(aa);
-                mediaPlayer.setLooping(false);
-                mediaPlayer.prepare();
-                mediaPlayer.start();
-            } catch (IOException e) {
+                if (notificationUri != null) {
+                    mediaPlayer = new MediaPlayer();
+                    mediaPlayer.setDataSource(context, notificationUri);
+                    AudioAttributes aa = new AudioAttributes.Builder()
+                            .setLegacyStreamType(AudioManager.STREAM_NOTIFICATION)
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                            .build();
+                    mediaPlayer.setAudioAttributes(aa);
+                    mediaPlayer.setLooping(false);
+                    mediaPlayer.setOnCompletionListener(MediaPlayer::release);
+                    mediaPlayer.prepare();
+                    mediaPlayer.start();
+                } else {
+                    log("playSound : notificationUri is null");
+                }
+            } catch (Exception e) {
+                if (mediaPlayer != null) {
+                    mediaPlayer.release();
+                }
                 log("playSound exception : " + e);
             }
         } else if (callsRingerMode == AudioManager.RINGER_MODE_VIBRATE) {
@@ -555,13 +568,7 @@ public class PhoneUtils {
                     .insert(0, app.getResources().getString(R.string.ussd_dialog_sep))
                     .insert(0, "\n");
         }
-        if (phone != null && phone.getCarrierName() != null) {
-            ussdDialog.setTitle(app.getResources().getString(R.string.carrier_mmi_msg_title,
-                    phone.getCarrierName()));
-        } else {
-            ussdDialog
-                    .setTitle(app.getResources().getString(R.string.default_carrier_mmi_msg_title));
-        }
+        ussdDialog.setTitle(getUssdDialogTitle(app, phone));
         if (QtiPhoneUtilsHelper.isMultiSimMode() && phone != null) {
             PhoneAccount account = QtiPhoneUtilsHelper.getPhoneAccount(phone.getSubId());
 // QTI_BEGIN: 2021-11-03: Telephony: Add SIM info to USSD sessions on UI
@@ -573,6 +580,19 @@ public class PhoneUtils {
         sUssdMsg.insert(0, text);
         ussdDialog.setMessage(sUssdMsg.toString());
         ussdDialog.show();
+    }
+
+    /**
+     * Gets the title for USSD dialogs based on carrier name.
+     */
+    @VisibleForTesting
+    static String getUssdDialogTitle(PhoneGlobals app, Phone phone) {
+        if (phone != null && !TextUtils.isEmpty(phone.getCarrierName())) {
+            return app.getResources().getString(R.string.carrier_mmi_msg_title,
+                    phone.getCarrierName());
+        } else {
+            return app.getResources().getString(R.string.default_carrier_mmi_msg_title);
+        }
     }
 
     /**
@@ -741,6 +761,10 @@ public class PhoneUtils {
      */
     static final void registerIccStatus(Handler handler, int event, int phoneId) {
         Phone[] phones = PhoneFactory.getPhones();
+        if (phoneId < 0 || phoneId >= phones.length) {
+            Log.w(LOG_TAG, "registerIccStatus: invalid phoneId " + phoneId);
+            return;
+        }
         IccCard sim = phones[phoneId].getIccCard();
         if (sim != null) {
             if (VDBG) {
@@ -755,6 +779,10 @@ public class PhoneUtils {
      */
     static final void unregisterIccStatus(Handler handler, int phoneId) {
         Phone[] phones = PhoneFactory.getPhones();
+        if (phoneId < 0 || phoneId >= phones.length) {
+            Log.w(LOG_TAG, "unregisterIccStatus: invalid phoneId " + phoneId);
+            return;
+        }
         IccCard sim = phones[phoneId].getIccCard();
         if (sim != null) {
             if (VDBG) {
@@ -839,4 +867,27 @@ public class PhoneUtils {
         return primayStackPhoneId;
     }
 // QTI_END: 2018-06-13: Telephony: MSIM: Emergency account handle support
+
+    /**
+     * Checks whether a password is required for Call Barring operations based on carrier config.
+     *
+     * @param subId The subscription ID.
+     * @return true if password is required, false otherwise.
+     */
+    static boolean requiresPasswordForCallBarring(int subId) {
+        if (!Flags.allowSkipPasswordValidationForCallBarring()) return true;
+        CarrierConfigManager configManager = PhoneGlobals.getInstance()
+                .getSystemService(CarrierConfigManager.class);
+        PersistableBundle carrierConfig = null;
+        if (configManager != null) {
+            carrierConfig = configManager.getConfigForSubId(subId,
+                    CarrierConfigManager.KEY_CALL_BARRING_REQUIRES_PASSWORD_BOOL);
+        }
+        boolean requiresPassword = carrierConfig == null || carrierConfig.getBoolean(
+                CarrierConfigManager.KEY_CALL_BARRING_REQUIRES_PASSWORD_BOOL, true);
+
+        Log.d(LOG_TAG, "requires Password For Call Barring: " + requiresPassword);
+
+        return requiresPassword;
+    }
 }

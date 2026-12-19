@@ -37,6 +37,7 @@ import android.util.Log;
 import android.view.Window;
 import android.widget.Toast;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.telephony.CommandException;
 import com.android.internal.telephony.Phone;
 // QTI_BEGIN: 2024-05-21: Telephony: Use dialog to instead of toast when showing pin2 error.
@@ -75,7 +76,10 @@ public abstract class BaseFdnContactScreen extends Activity
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        resolveIntent();
+        if (!resolveIntent()) {
+            finish();
+            return;
+        }
         getWindow().requestFeature(Window.FEATURE_INDETERMINATE_PROGRESS);
         getWindow().addSystemFlags(
                 android.view.WindowManager.LayoutParams
@@ -116,14 +120,20 @@ public abstract class BaseFdnContactScreen extends Activity
         mPhone.getIccCard().supplyPin2(pin, onComplete);
     }
 
-    protected void resolveIntent() {
+    protected boolean resolveIntent() {
         Intent intent = getIntent();
 
         mSubscriptionInfoHelper = new SubscriptionInfoHelper(this, intent);
-        mPhone = mSubscriptionInfoHelper.getPhone();
+        try {
+            mPhone = getPhone();
+        } catch (IllegalStateException e) {
+            Log.e(LOG_TAG, "Phone is not ready", e);
+            return false;
+        }
 
         mName =  intent.getStringExtra(INTENT_EXTRA_NAME);
         mNumber =  intent.getStringExtra(INTENT_EXTRA_NUMBER);
+        return true;
     }
 
     /**
@@ -202,21 +212,12 @@ public abstract class BaseFdnContactScreen extends Activity
         }
     }
 
+    @VisibleForTesting
     protected void showFdnErrorDialog(int dialogId) {
-        final FragmentManager fragmentManager = getFragmentManager();
-        FdnErrorDialogFragment dialogFragment = (FdnErrorDialogFragment) fragmentManager
-                .findFragmentByTag(FdnErrorDialogFragment.TAG_PIN2_LOCKED_DIALOG);
-        if (dialogFragment == null) {
-            dialogFragment = new FdnErrorDialogFragment();
-            Bundle args = new Bundle();
-            args.putInt(FdnErrorDialogFragment.KEY_DIALOG_ID, dialogId);
-            dialogFragment.setArguments(args);
-            dialogFragment.show(fragmentManager, FdnErrorDialogFragment.TAG_PIN2_LOCKED_DIALOG);
-        } else {
-            FragmentTransaction transaction = fragmentManager.beginTransaction();
-            transaction.show(dialogFragment);
-            transaction.commitNow();
+        if (isFinishing() || isDestroyed()) {
+            return;
         }
+        FdnErrorDialogFragment.show(getFragmentManager(), dialogId);
     }
 
     @Override
@@ -231,5 +232,18 @@ public abstract class BaseFdnContactScreen extends Activity
         }
         startActivity(intent);
         finish();
+    }
+
+    @VisibleForTesting
+    public interface PhoneReader {
+        Phone getPhone(SubscriptionInfoHelper helper);
+    }
+
+    @VisibleForTesting
+    public static PhoneReader sPhoneReader = SubscriptionInfoHelper::getPhone;
+
+    @VisibleForTesting
+    Phone getPhone() {
+        return sPhoneReader.getPhone(mSubscriptionInfoHelper);
     }
 }

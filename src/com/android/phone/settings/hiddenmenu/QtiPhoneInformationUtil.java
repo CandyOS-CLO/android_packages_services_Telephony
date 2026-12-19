@@ -47,7 +47,10 @@ public class QtiPhoneInformationUtil {
         }
 
         try {
-            boolean availableVolte = PhoneInformationUtil.isVoiceServiceAvailable(imsMmTelManager);
+            boolean availableVolte =
+                    PhoneInformationUtil.isVolteServiceAvailable(imsMmTelManager)
+                    || PhoneInformationUtil.isVonrServiceAvailable(imsMmTelManager)
+                    || PhoneInformationUtil.isCrossSimCallingAvailable(imsMmTelManager);
             boolean availableVt = PhoneInformationUtil.isVideoServiceAvailable(imsMmTelManager);
 
             Log.d(TAG, "availableVolte:  " + availableVolte + " availableVt: " +
